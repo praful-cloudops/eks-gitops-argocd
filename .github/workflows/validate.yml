@@ -1,0 +1,36 @@
+name: validate
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md"]
+  pull_request:
+
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: terraform
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
+
+  manifests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: install kubeconform
+        run: |
+          curl -sSL https://github.com/yannh/kubeconform/releases/download/v0.6.7/kubeconform-linux-amd64.tar.gz | tar xz
+          sudo mv kubeconform /usr/local/bin/
+      - run: helm lint gitops/charts/sample-api
+      - name: validate rendered chart and manifests
+        run: |
+          helm template sample-api gitops/charts/sample-api > /tmp/sample-api.yaml
+          kubeconform -strict -summary /tmp/sample-api.yaml gitops/manifests/
+          kubeconform -summary -ignore-missing-schemas gitops/apps/
